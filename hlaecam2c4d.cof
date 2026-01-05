@@ -1,0 +1,658 @@
+// definition of my user area
+class MyUserArea : GeUserArea
+{
+     private:
+        var bbm;
+
+     public:
+        MyUserArea(id,dialog);
+        Init();
+	GetUserHeight();
+	GetUserWidth();
+	Timer( msg );
+
+        Draw(x1,y1,x2,y2);
+}
+
+MyUserArea::MyUserArea(id,dialog)
+{
+     super(id,dialog);
+}
+
+MyUserArea::Init()
+{
+	OffScreenOn(); 
+	Redraw();
+	
+}
+
+MyUserArea::GetUserHeight()
+{
+     return 52;
+}
+
+MyUserArea::GetUserWidth()
+{
+     return 256;
+}
+
+
+MyUserArea::Draw(x1,y1,x2,y2)
+{
+	OffScreenOn(); 
+	SetClippingRegion( x1, y1, x2, y2 );
+	//DrawLine( x1, y1, x2, y2 );
+	//DrawSetFont(FONT_BOLD );
+	//DrawRectangle( x1, y1, x2, y2 );
+	//DrawText( "HLAE Cam 2 Cinema4D v1.4", x1, y1 );
+	
+	
+	var filename = GeGetRootFilename();
+	filename->RemoveLast();
+	filename->AddLast("about.tif");
+	bbm = new(BaseBitmap, 256,52);
+	bbm->Load(filename, 0);
+	
+	DrawBitmap(bbm, 0, 0, 254, 50, x1, y1, x2, y2,  BMP_NORMALSCALED);
+
+}
+
+
+
+
+// ***********************************************
+
+
+
+
+
+
+
+
+
+class HLAEImportInterface : GeModalDialog
+{
+private:
+  var ua;
+public:
+  HLAEImportInterface();
+  CreateLayout();
+  Init();
+  Command(id, msg);
+  var fix, c_project, fov, frames, fps, motiondata, stereo;
+}
+
+HLAEImportInterface::HLAEImportInterface()
+{
+  super();
+}
+
+
+HLAEImportInterface::CreateLayout()
+{
+// Register a user area with id 5000 first.
+AddUserArea(5000,BFH_SCALEFIT|BFH_SCALEFIT,0,0);
+
+// Then allocate and attach the user area.
+ua = new(MyUserArea,5000,this);
+
+	
+	
+	
+	
+  SetTitle ("HLAE Cam 2 Cinema4D v1.4");
+  AddStaticText(0, BFH_FIT, 0, 0, "Import plugin for captured camera motion data from HLAE (file format bvh)", 0);
+  AddStaticText(0, BFH_CENTER, 0, 0, "by msthavoc | visit advancedfx.org", 0);
+
+  AddGroupBeginV(100, BFV_SCALE, 2, "HLAE Cam 2 Cinema4D", 0);
+  {
+    AddGroupBorder(BORDER_GROUP_IN);
+    AddGroupBorderSpace(4, 4, 4, 4);
+    AddGroupSpace(4, 4);
+    AddCheckbox(1000, BFH_FIT, 0, 0, "90° Fix");
+    AddCheckbox(1001, BFH_FIT, 0, 0, "change project settings");
+    AddStaticText(0, BFH_FIT, 0, 0, "enter fov:", 0);
+    AddEditSlider(1002, BFH_FIT, 100, 0);
+  }
+  AddGroupEnd();  
+  
+  
+  AddGroupBeginV(101, BFV_SCALE, 2, "File Select", 0);
+  {
+    AddGroupBorder(BORDER_GROUP_IN);
+    AddGroupBorderSpace(4, 4, 4, 4);
+    AddGroupSpace(4, 4);
+    AddButton( 1003, BFH_LEFT, 300, 0, "" );
+    AddButton( 1004, BFH_RIGHT, 0, 0, "..." );
+    AddStaticText(1005, BFH_FIT, 0, 0, "select a valid HLAE Cam File", 0);
+  }
+  AddGroupEnd();   
+    
+  AddDlgGroup (DR_DLGGROUP_OK|DR_DLGGROUP_CANCEL);
+  
+
+  //AddMultiLineEditText(1006, 0, 500, 50, 0 );
+  return TRUE;
+}
+
+
+HLAEImportInterface::Init()
+{
+  SetDegree (1002, fov=90, 0.00001, 174.00000, 0.00001);  
+  SetCheckbox (1000, fix=0);
+  SetCheckbox (1001, c_project=1);
+}
+
+HLAEImportInterface::Command(id, msg)
+{
+  fix = GetCheckbox(1000);
+  c_project = GetCheckbox(1001);
+  fov = GetDegree(1002);
+  //println(GetResult());
+  
+
+
+  if (id == 1003 | id == 1004 )  //If Button (id 1003 or 1004) is pressed, fileselect appears 
+  { 
+
+    var filename =  GeGetStartupPath() ;
+    var status_file_select;
+    status_file_select = filename->FileSelect("Please select your HLAE Cam file (*.bvh).", FALSE);
+  
+      if (status_file_select == TRUE);
+        {
+        
+        
+        var fullpath=filename->GetFullString();
+        var laststring=filename->GetLastString();
+        var suffix = filename->CheckSuffix("bvh");
+        if (status_file_select == TRUE)
+        {
+              var messg;
+              SetString(1003, fullpath);
+              if (suffix == FALSE)
+              {
+                messg = "Suffix not valid: "+laststring;
+                SetString(1005, messg);
+
+              }
+            else 
+              {
+                //CHECK_FILE_VALID_HLAE_BVH_CAM_MOTION
+                var check_exp = new(array,15); //Array for Head Data
+                var checkfile = new(BaseFile);
+                //walkthrough the files header
+                checkfile->Open(filename, GE_READ, FILE_DIALOG);
+                check_exp[0] = checkfile->ReadString(9, GE_XBIT); //"HIERARCHY"
+                var linebreak = checkfile->ReadString(1, GE_XBIT); //line break for later algorithms
+                check_exp[1] = checkfile->ReadString(11, GE_XBIT);//"ROOT MdtCam"
+                stereo = checkfile->ReadString(1, GE_XBIT);
+               if (stereo =="L"){
+                checkfile->ReadString(4, GE_XBIT);
+                }
+                if (stereo =="R"){
+                checkfile->ReadString(5, GE_XBIT);
+                }
+                check_exp[2] = checkfile->ReadString(1, GE_XBIT);//"{"
+                checkfile->ReadString(2, GE_XBIT);
+                check_exp[3] = checkfile->ReadString(21, GE_XBIT);//"OFFSET 0.00 0.00 0.00"     
+                checkfile->ReadString(2, GE_XBIT);
+                check_exp[4] = checkfile->ReadString(70, GE_XBIT);//"CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation"
+                checkfile->ReadString(2, GE_XBIT);
+                check_exp[5] = checkfile->ReadString(8, GE_XBIT);//"End Site"
+                checkfile->ReadString(2, GE_XBIT);
+                check_exp[6] = checkfile->ReadString(1, GE_XBIT);//"{"
+                checkfile->ReadString(3, GE_XBIT);
+                check_exp[7] = checkfile->ReadString(22, GE_XBIT);//"OFFSET 0.00 0.00 -1.00"     
+                checkfile->ReadString(2, GE_XBIT);
+                check_exp[8] = checkfile->ReadString(1, GE_XBIT);//"}"
+                checkfile->ReadString(1, GE_XBIT);
+                check_exp[9] = checkfile->ReadString(1, GE_XBIT);//"}"
+                checkfile->ReadString(1, GE_XBIT);
+                check_exp[10]  = checkfile->ReadString(6, GE_XBIT);//"MOTION"
+
+                //now check arrayvalues with original hlae CAM Header
+                
+                if (check_exp[0]=="HIERARCHY" &&
+                    check_exp[1]=="ROOT MdtCam" &&
+                    check_exp[2]=="{" && 
+                    check_exp[3]=="OFFSET 0.00 0.00 0.00" && 
+                    check_exp[4]=="CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation" && 
+                    check_exp[5]=="End Site" && 
+                    check_exp[6]=="{" && 
+                    check_exp[7]=="OFFSET 0.00 0.00 -1.00" && 
+                    check_exp[8]=="}" && 
+                    check_exp[9]=="}" && 
+                    check_exp[10]=="MOTION"  ) 
+                {
+                messg = "cam loaded: "+laststring;
+                SetString(1005, messg);
+                //checkfile->ReadString(9, GE_XBIT);
+                checkfile->ReadString(1, GE_XBIT);
+                
+                check_exp[11]  = checkfile->ReadString(7, GE_XBIT);
+                if (check_exp[11] == "Frames:")
+                  {
+                  
+                  //Space definition, to find the beginning of the framescount
+                  var space = checkfile->ReadString(1, GE_XBIT);
+                  var temp;
+                  do
+                    {
+                      temp = checkfile->ReadString(1, GE_XBIT);
+                    }
+                    while (temp == space);
+                    
+                    var i=0;
+                    var frame = new(array,100); 
+                    frame[i]=temp;
+                    while (temp != linebreak)
+                            {
+                              i=i+1;
+                              temp = checkfile->ReadString(1, GE_XBIT);
+                              frame[i]=temp;
+                              if (i==99) break;
+                              
+                            }
+                    var x;
+////////////////////////////////////                    
+                    //frames=nil;
+////////////////////////////////////                    
+                    for (x=0; x<i; x++)
+                            {
+                              frames = stradd(frames,frame[x]);
+                            }
+                    //var document=GetActiveDocument();  
+                    //println(document->SetFps(frames));
+                    /////frames ready loaded 
+                   frames = int(evaluate(frames));
+                  check_exp[12]  = checkfile->ReadString(11, GE_XBIT);
+                  if (check_exp[12] == "Frame Time:")
+                        {
+                                      //Space definition, to find the beginning of the framescount
+                         do
+                          {
+                            temp = checkfile->ReadString(1, GE_XBIT);
+                          }
+                          while (temp == space);
+                          //Start of File Reading / Setting Up Variables        
+                          var i=0;
+                          var frametime = new(array,100); 
+                          frametime [i]=temp;
+                          while (temp != linebreak)
+                                  {
+                                    i=i+1;
+                                    temp = checkfile->ReadString(1, GE_XBIT);
+                                    frametime [i]=temp;
+                                    if (i==99) break;
+                                    
+                                  }
+
+                          var x;
+/////////////////////////////////                          
+                          fps = nil;
+/////////////////////////////////                          
+                          for (x=0; x<i; x++)
+                                  {
+                                    fps= stradd(fps,frametime [x]);
+                                  }
+                         fps = 1 / ( float(evaluate(fps)) );
+                         
+                        motiondata=new(array, frames, 6); 
+                        var line,key,value;
+                        for (line=0; line<frames; line++)
+                                  {
+                                  temp="";
+                                  value="";
+                                  key=0;
+                                  do
+                                          {
+                                          temp = checkfile->ReadString(1, GE_XBIT);
+                                          if (temp == space)
+                                              {
+                                              motiondata[line][key]=( float(evaluate(value)) );
+                                              //print(motiondata[line][key]);
+                                              //print("   +   ");
+                                              value="";
+                                              //
+                                              
+                                              key++;
+                                              }
+                                          else
+                                              {
+                                                if (temp != linebreak)
+						{
+						value = stradd(value,temp);
+						}
+                                              
+                                              }
+                                          if (temp == linebreak)
+                                              {
+                                              motiondata[line][key]=( float(evaluate(value)) );
+                                              //print(motiondata[line][key]);
+                                              }
+                                          }
+                                  while (temp != linebreak);
+                                 
+                                  }
+                        checkfile->Close();
+                         }
+                  else
+                        {
+                        messg = "can't find Frame Time: "+laststring;
+                        SetString(1005, messg);
+                        }
+                  
+                  }
+                else
+                  {
+                  messg = "can't find Frames: "+laststring;
+                  SetString(1005, messg);
+                  }
+                
+                }
+                else
+                { 
+                messg = "not a valid HLAE Cam File: "+laststring;
+                SetString(1005, messg);
+                }
+                  
+                
+              } 
+    } 
+      
+      
+      
+    
+    
+    
+    }
+  }
+  
+  
+
+  
+
+
+}
+
+////////////////////
+// HLAEImport
+
+
+class HLAEImport : MenuPlugin
+{
+public:
+  HLAEImport();
+
+  GetID();
+
+  GetName();
+  GetHelp();
+
+  GetIcon();
+  GetIconState();
+
+  Execute(doc);
+
+  RestoreLayout(secret);
+  var fn;
+}
+
+HLAEImport::HLAEImport() 
+{
+  // Call the parent constructor
+  super(); 
+
+  // TODO: Initialize any local variables etc.
+}
+
+HLAEImport::GetID() 
+{ 
+return 1022641;
+}
+
+
+HLAEImport::GetName()
+{
+return "HLAE Cam 2 Cinema4D v1.4";
+}
+
+HLAEImport::GetHelp()
+{ 
+return "This plugin allows you to import HL Advanced Effects camera motion data (*.bvh), and creates a cam with the specific coordinates of the bvh data file.";
+}
+
+HLAEImport::GetIcon()
+{ 
+  var fn = GeGetRootFilename(); 
+  fn->RemoveLast();             
+  fn->AddLast("icon.tif");  
+  var bm = new(BaseBitmap, 1, 1);
+  bm->Load(fn); 
+  return bm;
+}
+
+HLAEImport::GetIconState()
+{ 
+return FALSE;
+}
+
+
+HLAEImport::Execute(doc)
+{
+	var d = new(HLAEImportInterface);
+	d->Open(-1,-1);
+
+  if ((d->GetResult() == TRUE) && (d->frames != nil) && (typeof(d->fps) != 0) && (d->motiondata != nil))
+  {
+  doc->StartUndo();
+  //var document=GetActiveDocument(); 
+  if (d->c_project == TRUE) //change projectsettings if box is checked
+  {
+  var basetime = new(BaseTime);
+  var getmaxtime = doc->GetMaxTime();
+  getmaxtime->SetSecond(float(d->frames-1)/float(d->fps));
+  doc->SetMaxTime(getmaxtime);
+  doc->SetFps(d->fps);
+  doc->MultiMessage(MSG_UPDATE);
+  }
+  
+  
+  
+  
+  
+
+  var i;
+  var angle=90;
+  for (i=0;i<(d->frames);i++)
+	  {
+	  //Getting vectors
+	  var pos= vector((d->motiondata[i][0]),(d->motiondata[i][1]),(d->motiondata[i][2]));//Position
+	  var rot= vector((d->motiondata[i][3]),(d->motiondata[i][4]),(d->motiondata[i][5]));//Angle
+	  
+	  //convert to matrix
+	  var mat = new(Matrix); 
+	  mat->SetRotHPB(rot);
+	  mat->SetV0( pos );
+	  
+	  //var position = mat->GetV0();
+
+
+
+	  //second matrix, for rotation
+	  var m = new(Matrix);
+	  m->SetRotY(Radians(angle));
+	  var newM = m->GetMulM(mat);
+
+	  var posi = newM->GetV0();
+	  var x = posi.x;
+	  var y = posi.y;
+	  var z = posi.z;
+	  
+	  d->motiondata[i][0] = x;
+	  d->motiondata[i][2] = z*-1;
+	  
+	  d->motiondata[i][5] = d->motiondata[i][5]+angle;
+	  d->motiondata[i][4] = d->motiondata[i][4]*-1;
+	  
+	  
+	  }
+  
+  
+  
+
+
+
+
+
+
+
+
+  if (d->stereo == "R" | d->stereo == "L")
+  {
+  }
+  else 
+  {
+  d->stereo="";
+  }
+  
+var groupObject = new(NullObject);
+  
+doc->InsertObject(groupObject, NULL, NULL);
+
+  
+  
+  var cam = new(CameraObject);
+  var cam_name = "HLAE Cam ";
+  var project_num = 0;
+  var check_cam_name =stradd(cam_name,tostring(project_num)," ",d->stereo);
+  while (doc->FindObject(check_cam_name) != nil)
+  {
+  project_num++;
+  check_cam_name =stradd(cam_name,tostring(project_num)," ",d->stereo);
+  }
+
+  
+  
+  
+  
+  
+  groupObject->SetName(check_cam_name);
+  cam->SetName(check_cam_name);
+
+
+  doc->InsertObject(cam, groupObject, NULL);
+  cam#CAMERAOBJECT_FOV = Radians(d->fov);
+  cam#ID_BASEOBJECT_USECOLOR = 2;
+  cam#ID_BASEOBJECT_COLOR = vector(1,0,0);
+
+  var XYZ = AllocObject(Opolygon);
+  if(!XYZ) return;
+
+  var vc = new(VariableChanged); if (!vc) return FALSE; //VariableChanged is needed for changing the Point count
+  var cnt = XYZ->GetPointCount();
+  vc->Init(cnt,sizeof(d->motiondata));
+  XYZ->MultiMessage(MSG_POINTS_CHANGED,vc);
+  
+
+  var n=0;
+  var Points = XYZ->GetPoints();
+  cnt = XYZ->GetPointCount();
+  for(n=0; n<cnt; n++) //iterating over the Point array and changing of the Point values
+  {
+       Points[n] = vector(d->motiondata[n][0],d->motiondata[n][1],d->motiondata[n][2]);
+  }
+
+  XYZ->SetPoints(Points); //write the Point array back to the object
+  XYZ->SetName(stradd("XYZ ID:1022641 ",tostring(project_num)," ",d->stereo));
+  
+  doc->InsertObject(XYZ,groupObject,NULL);
+
+
+  var HPB = AllocObject(Opolygon);
+  if(!HPB) return;
+
+  var vc = new(VariableChanged); if (!vc) return FALSE; //VariableChanged is needed for changing the Point count
+  var cnt = HPB->GetPointCount();
+  vc->Init(cnt,sizeof(d->motiondata));
+  HPB->MultiMessage(MSG_POINTS_CHANGED,vc);
+
+  var n=0;
+  var Points = HPB->GetPoints();
+  cnt = HPB->GetPointCount();
+  for(n=0; n<cnt; n++) //iterating over the Point array and changing of the Point values
+  {
+       Points[n] = vector(d->motiondata[n][4],d->motiondata[n][5],d->motiondata[n][3]);
+  }
+
+  HPB->SetPoints(Points); //write the Point array back to the object
+  HPB->SetName(stradd("HPB ID:1022641 ",tostring(project_num)," ",d->stereo));
+  doc->InsertObject(HPB,groupObject,NULL);
+
+
+
+
+
+
+  var coffeetag = AllocTag(Tcoffeeexpression);
+
+
+  coffeetag#ID_BASELIST_NAME = stradd("HLAE Frame Updater C.O.F.F.E.E ",tostring(project_num)," ",d->stereo);
+  
+  //println(coffeetag->GetType());
+  //var coffee_container = coffeetag->GetContainer();
+  //println (coffee_container->GetType());
+  var coffeeId = 1000;
+  var bc = coffeetag->GetContainer();
+  
+  var coffee1="main(doc,op)\n{\nvar frame,fps, XYZ, HPB, cam, pos, rot,h,p,b;\n\nfps = doc->GetFps();\nframe = doc->GetTime()->GetFrame(fps);\nXYZ = doc->FindObject(\"";
+  var coffee2=stradd("XYZ ID:1022641 ",tostring(project_num)," ",d->stereo);
+  var coffee3="\");\nHPB = doc->FindObject(\"";
+  var coffee4=stradd("HPB ID:1022641 ",tostring(project_num)," ",d->stereo);
+  var coffee5="\");\npos = XYZ->GetPoint(frame);\nrot = HPB->GetPoint(frame);\nop->SetPosition(pos);\n\n//degree2radianmeasure (x->p)(y->h)(z->b))\nh=2*PI*(rot.y/360)-PI;\np = 2*PI*(rot.x/360)*-1;\nb = 2*PI*(rot.z/360)*-1;\nop->SetRotation(vector(h, p, b));\n\n\n}";
+  
+  var cofcontent = stradd(coffee1,coffee2,coffee3,coffee4,coffee5);
+  
+
+
+  bc->SetData( coffeeId, cofcontent  );
+  coffeetag->SetContainer(bc);
+
+  cam->InsertTag(coffeetag);
+  
+  
+  if (d->fix == FALSE)
+	{
+	groupObject->SetRotation(vector(0,Radians(90),0));
+	}
+  
+  EventAdd();
+
+  doc->EndUndo();
+  }
+  // Add a new object and refresh the OM
+
+
+}
+
+
+
+
+HLAEImport::RestoreLayout(secret)
+{
+  // TODO: If you have brought up a non-modal dialog, reopen it here if needed and call d->RestoreLayout(secret)
+}
+
+/////////
+// Main
+
+main()
+{
+
+  Register(HLAEImport);
+  println ("Loaded HLAE Cam 2 Cinema4D v1.4");
+
+
+
+}
